@@ -1,12 +1,12 @@
 export async function POST(req: Request) {
   const {
-    EVREN_API_KEY: key,
-    EVREN_MODEL: model,
+    GEMINI_API_KEY: key,
+    GEMINI_MODEL: model = "gemini-3.1-flash-lite",
     FINALS_TOKEN: token,
   } = process.env;
   if (!key || !model || !token)
     return new Response(
-      "AI için sunucuda EVREN_API_KEY, EVREN_MODEL ve FINALS_TOKEN ayarlanmalı.",
+      "AI için sunucuda GEMINI_API_KEY ve FINALS_TOKEN ayarlanmalı.",
       { status: 503 },
     );
   if (req.headers.get("authorization") !== "Bearer " + token)
@@ -16,33 +16,44 @@ export async function POST(req: Request) {
     return new Response("Metni kısalt.", { status: 413 });
   try {
     const r = await fetch(
-      "https://evren-llmapi.ssyz.org.tr/v1/chat/completions",
+      "https://generativelanguage.googleapis.com/v1beta/models/" +
+        encodeURIComponent(model) +
+        ":generateContent",
       {
         method: "POST",
         headers: {
-          Authorization: "Bearer " + key,
+          "x-goog-api-key": key,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model,
-          messages: [
-            {
-              role: "system",
-              content:
-                "Türkçe bir final çalışma asistanısın. Kaynakta bulunmayan bilgileri belirt.",
-            },
-            { role: "user", content: message },
-          ],
+          systemInstruction: {
+            parts: [
+              {
+                text: "Türkçe bir final çalışma asistanısın. Kaynakta bulunmayan bilgileri belirt.",
+              },
+            ],
+          },
+          contents: [{ role: "user", parts: [{ text: message }] }],
         }),
         signal: AbortSignal.timeout(45000),
       },
     );
-    const answer = (await r.json()).choices?.[0]?.message?.content;
+    if (r.status === 429)
+      return new Response(
+        "Gemini kota sınırına ulaşıldı. Daha sonra tekrar dene.",
+        { status: 429 },
+      );
+    if (!r.ok) throw Error();
+    const answer = (await r.json()).candidates?.[0]?.content?.parts
+      ?.filter((p: { thought?: boolean }) => !p.thought)
+      .map((p: { text?: string }) => p.text)
+      .join("")
+      .trim();
     if (!answer) throw Error();
     return new Response(answer);
   } catch {
     return new Response(
-      "Evren yanıt veremedi. Model ve bağlantıyı kontrol et.",
+      "Gemini yanıt veremedi. Model ve bağlantıyı kontrol et.",
       { status: 502 },
     );
   }

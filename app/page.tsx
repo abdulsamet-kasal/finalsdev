@@ -786,8 +786,8 @@ export default function Home() {
               <section>
                 <h2>{c.name}</h2>
                 <p>
-                  Gönderdiğinde ilk 12.000 karakterlik ders notun ve sorun Evren
-                  hizmetiyle paylaşılır.
+                  Gönderdiğinde ilk 12.000 karakterlik ders notun ve sorun
+                  Google Gemini hizmetiyle paylaşılır. Hassas bilgi gönderme.
                 </p>
                 {c.chat.map((v, i) => (
                   <p key={i} style={{ whiteSpace: "pre-wrap" }}>

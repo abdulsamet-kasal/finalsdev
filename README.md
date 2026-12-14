@@ -10,7 +10,9 @@ Derslerim ekranında ders ve görev ekle. PDF, DOCX, PPTX veya TXT dosyasından 
 
 ## İsteğe bağlı AI
 
-Sunucuda EVREN_API_KEY, EVREN_MODEL ve yüksek entropili özel FINALS_TOKEN tanımla. Yerelde .env.local kullanılabilir. AI erişim kodu olarak FINALS_TOKEN girilir. API anahtarını hiçbir zaman arayüze girme. Sorular ve notların ilk 12.000 karakteri yalnızca Gönder ile Evren'e iletilir. Bu kod sadece AI servisini korur. Çok kullanıcılı oturum, sunucu tarafında veri eşitleme ve kullanım kotası henüz yoktur.
+Sunucuda GEMINI_API_KEY ve yüksek entropili özel FINALS_TOKEN tanımla. Yerelde .env.local kullanılabilir. AI erişim kodu olarak FINALS_TOKEN girilir. API anahtarını hiçbir zaman arayüze girme. Sorular ve notların ilk 12.000 karakteri yalnızca Gönder ile Google Gemini'e iletilir. Bu kod sadece AI servisini korur. Çok kullanıcılı oturum, sunucu tarafında veri eşitleme ve kullanım kotası henüz yoktur.
+
+Varsayılan model `gemini-3.1-flash-lite`. Google AI Studio üzerinden projenin Free Tier düzeyinde olduğunu ve model kotasını kontrol et. Gerekirse GEMINI_MODEL ile değiştir. Ücretli modele otomatik geçiş yoktur. Hassas belgeleri gönderme.
 
 ## Doğrulama
 
