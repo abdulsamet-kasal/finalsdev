@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 260">
+<defs><linearGradient id="a"><stop stop-color="#164b42"/><stop offset="1" stop-color="#88b49a"/></linearGradient><linearGradient id="b"><stop stop-color="#164b42"/><stop offset=".56" stop-color="#164b42" stop-opacity="0"/></linearGradient>
+<pattern id="p" width="30" height="68" patternUnits="userSpaceOnUse"><path fill="#103e38" d="M15 0L6 26H10L3 43H8L0 62H30L22 43H27L20 26H24Z"/></pattern></defs>
+<path fill="url(#a)" d="M0 0H640V260H0Z"/>
+<circle fill="#ffcc91" cx="455" cy="118" r="75"/>
+<path fill="#97b799" d="M0 170L195 74 264 114 342 62 419 141 560 89 640 123V260H0"/>
+<path fill="#578d7a" d="M0 115L105 129 199 87 298 150 341 123 415 162 512 120 538 124 640 55V260H0"/>
+<path fill="#326d5e" d="M0 180Q153 82 290 170T640 113V260H0"/>
+<path fill="#1c554c" d="M0 130Q171 102 342 198T640 157V260H0"/>
+<path fill="url(#p)" d="M390 260L640 125V260"/>
+<path fill="#103e38" d="M0 201Q220 299 640 182V260H0"/>
+<path fill="url(#b)" d="M0 0H640V260H0Z"/>
+<path fill="none" stroke="#18453e" stroke-width="3" d="M305 45q10 0 14 7 4-9 14-11M353 31q7 0 10 5 3-6 10-7M369 65q8 0 12 6 4-7 12-9"/>
+</svg>
