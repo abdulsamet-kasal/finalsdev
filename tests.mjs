@@ -101,3 +101,60 @@ test("Gemini ayarlarını düzeltir ve 400 sebeplerini sırları göstermeden ay
     assert.ok(!text.includes("test-secret"));
   }
 });
+
+test("Belirsiz 400 sonrası aynı modelle sade metin, kota hatasında tek istek", async (t) => {
+  const original = process.env;
+  process.env = {
+    ...original,
+    GEMINI_API_KEY: "test-secret",
+    GEMINI_MODEL: "gemini-4-hydrogen",
+  };
+  t.after(() => {
+    process.env = original;
+  });
+  let status = 400;
+  const mock = t.mock.method(globalThis, "fetch", async (req) => {
+    if (req.url.endsWith("/interactions"))
+      return Response.json(
+        {
+          error: {
+            code: status,
+            message: "Request rejected",
+            status: "INVALID_ARGUMENT",
+          },
+        },
+        { status },
+      );
+    assert.equal(
+      req.url,
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent",
+    );
+    assert.equal(req.headers.get("x-goog-api-key"), "test-secret");
+    assert.match((await req.json()).contents[0].parts[0].text, /ip nedir/);
+    return Response.json({
+      candidates: [
+        {
+          content: {
+            parts: [
+              { thought: true, text: "private" },
+              { text: "İnternet Protokolü" },
+            ],
+          },
+        },
+      ],
+    });
+  });
+  const call = () =>
+    POST(
+      new Request("https://example.org/api/ai", {
+        method: "POST",
+        headers: { "x-finals": "study", "x-real-ip": "retry" },
+        body: '{"istek":"ip nedir?"}',
+      }),
+    );
+  assert.equal(await (await call()).text(), "İnternet Protokolü");
+  assert.equal(mock.mock.callCount(), 2);
+  status = 429;
+  assert.equal((await call()).status, 429);
+  assert.equal(mock.mock.callCount(), 3);
+});
