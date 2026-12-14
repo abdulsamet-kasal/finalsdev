@@ -23,7 +23,7 @@ import {
   Settings,
   ChevronRight,
 } from "lucide-react";
-import { required, extract } from "./study";
+import { required, extract, schedule } from "./study";
 const labels = [
   "Genel bakış",
   "Derslerim",
@@ -64,6 +64,8 @@ function course(
     name,
     exam,
     notes: "",
+    level: "Orta",
+    daily: 30,
     topics: topics.map((title) => ({ title, done: false })),
     cards: pairs.map(([q, a]) => ({
       q,
@@ -77,7 +79,7 @@ function course(
   };
 }
 const initial = {
-  name: "Abdulsamet",
+  name: "Öğrenci",
   dark: false,
   minutes: 25,
   selected: 0,
@@ -145,9 +147,18 @@ export default function Home() {
     index: number;
     flags: boolean[];
   } | null>(null);
+  const [profile, choose] = useState("finals");
+  const [profiles, profilesSet] = useState<string[]>([]);
   const [report, result] = useState<string[]>([]);
   useEffect(() => {
-    const d = JSON.parse(localStorage.getItem("finals") || "null") || initial;
+    const key = localStorage.getItem("activeStudent") || "finals";
+    choose(key);
+    profilesSet(
+      JSON.parse(localStorage.getItem("studentList") || '["finals"]'),
+    );
+    const d =
+      JSON.parse(localStorage.getItem(key) || "null") ||
+      structuredClone(initial);
     set(d);
     tick(d.minutes * 60);
     load(true);
@@ -158,12 +169,91 @@ export default function Home() {
   useEffect(() => {
     if (ready)
       try {
-        localStorage.setItem("finals", JSON.stringify(s));
+        localStorage.setItem(profile, JSON.stringify(s));
       } catch {
         warn("Depolama dolu. Son değişiklikler kaydedilemedi.");
       }
   }, [s, ready]);
   const c = s.courses[s.selected];
+  const daily = c.daily || 30,
+    level = c.level || "Orta";
+  const weak = c.cards.filter((x) => x.wrong).map((x) => x.q);
+  const days = c.exam
+    ? Math.max(1, Math.round((Date.parse(c.exam) - Date.parse(date())) / day))
+    : 7;
+  const blocks = schedule(c.notes, daily, level, days, weak);
+  function switchTo(key: string) {
+    localStorage.setItem("activeStudent", key);
+    location.reload();
+  }
+  async function ask(text: string, source = c.notes, history = true) {
+    wait(true);
+    warn("");
+    try {
+      const prompt = JSON.stringify({
+        ders: c.name,
+        seviye: level,
+        günlükDakika: daily,
+        sınav: c.exam,
+        zorlandıklarım: weak.slice(0, 5).map((x) => x.slice(0, 200)),
+        geçmiş: history ? c.chat.slice(-6).map((x) => x.slice(0, 1200)) : [],
+        notlar: source.slice(0, 40000),
+        istek: text,
+      });
+      const res = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "x-finals": "study" },
+        body: prompt,
+      });
+      const answer = await res.text();
+      if (!res.ok) throw Error(answer.slice(0, 250));
+      return answer;
+    } catch (e) {
+      warn(e instanceof Error ? e.message : "Bağlantı kurulamadı.");
+      return "";
+    } finally {
+      wait(false);
+    }
+  }
+  async function makeCards(source: string) {
+    const answer = await ask(
+      'Yalnızca bu ders notundan seviyeme uygun 5 farklı kısa sınav sorusu ve doğru yanıtını üret. Sadece JSON ver: [{"q":"soru","a":"cevap"}]',
+      source,
+      false,
+    );
+    if (!answer) return;
+    try {
+      const items = JSON.parse(
+        answer.slice(answer.indexOf("["), answer.lastIndexOf("]") + 1),
+      );
+      const fresh = items
+        .filter(
+          (x: { q: string; a: string }) =>
+            typeof x?.q === "string" &&
+            typeof x.a === "string" &&
+            x.q.trim() &&
+            x.a.trim() &&
+            !c.cards.some((a) => a.q === x.q),
+        )
+        .slice(0, 5);
+      if (!fresh.length) throw Error();
+      for (const { q, a } of fresh)
+        c.cards.push({
+          q: q.trim(),
+          a: a.trim(),
+          wrong: false,
+          due: 0,
+          gap: 0,
+          star: false,
+        });
+      set((old) => ({ ...old }));
+      warn(
+        fresh.length + " yeni kart eklendi. Test merkezinde deneyebilirsin.",
+      );
+    } catch {
+      warn("Yeni kart oluşturulamadı. Farklı bir not bölümü dene.");
+    }
+  }
   function save() {
     set({ ...s });
   }
@@ -290,7 +380,7 @@ export default function Home() {
             <button
               key={i}
               className={page === i ? "active" : ""}
-              disabled={!!quiz && i !== 2}
+              disabled={busy || (!!quiz && i !== 2)}
               onClick={() => navigate(i)}
             >
               <Icon />
@@ -457,12 +547,18 @@ export default function Home() {
                 </section>
                 <section>
                   <h2>Ders notları</h2>
+                  <p>
+                    PDF, DOCX, PPTX veya TXT yükle. Çalışma planın aşağıda
+                    otomatik hazırlanır.
+                  </p>
                   <input
                     type="file"
                     disabled={busy}
                     accept=".pdf,.txt,.docx,.pptx"
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
+                      e.target.value = "";
+                      warn("");
                       if (!file) return;
                       wait(true);
                       try {
@@ -490,6 +586,98 @@ export default function Home() {
                   <button onClick={() => navigate(6)}>
                     Notlarla sohbet et <Sparkles />
                   </button>
+                </section>
+                <section>
+                  <h2>Kişisel çalışma planım</h2>
+                  <label>
+                    Seviyem
+                    <select
+                      value={level}
+                      onChange={(e) => {
+                        c.level = e.target.value;
+                        save();
+                      }}
+                    >
+                      {["Başlangıç", "Orta", "İleri"].map((v) => (
+                        <option key={v}>{v}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Günlük süre
+                    <select
+                      value={daily}
+                      onChange={(e) => {
+                        c.daily = +e.target.value;
+                        save();
+                      }}
+                    >
+                      {[15, 30, 45, 60, 90].map((v) => (
+                        <option value={v} key={v}>
+                          {v} dk
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Final tarihi
+                    <input
+                      type="date"
+                      value={c.exam}
+                      onChange={(e) => {
+                        c.exam = e.target.value;
+                        save();
+                      }}
+                    />
+                  </label>
+                  {!blocks.length ? (
+                    <p>Başlamak için bu derse not ekle.</p>
+                  ) : (
+                    <>
+                      <p>
+                        {blocks.length} çalışma günü · {weak.length} yanlış
+                        soru. Kalan günlerde kartları tekrar et. Kart üretirken
+                        seçtiğin bölümün ilk 40.000 karakteri, ders tercihlerin
+                        ve yanlışların Google Gemini ile paylaşılır. Hassas
+                        bilgi gönderme.
+                      </p>
+                      <button
+                        className="primary"
+                        onClick={() => {
+                          for (const [i, b] of blocks.entries()) {
+                            const title =
+                              date(i) + " · " + b.title + " · " + b.task;
+                            if (!c.topics.some((t) => t.title === title))
+                              c.topics.push({ title, done: false });
+                          }
+                          save();
+                          navigate(0);
+                        }}
+                      >
+                        Planı görevlerime ekle
+                      </button>
+                      {blocks.map((b, i) => (
+                        <div key={i}>
+                          <h2>
+                            {date(i)} · {daily} dk
+                          </h2>
+                          <b>{b.title}</b>
+                          <p>{b.task}</p>
+                          <details>
+                            <summary>İlgili notları oku</summary>
+                            <p style={{ whiteSpace: "pre-wrap" }}>{b.text}</p>
+                          </details>
+                          <button
+                            disabled={busy}
+                            onClick={() => makeCards(b.text)}
+                          >
+                            <Sparkles />
+                            Bu bölümden kart üret
+                          </button>
+                        </div>
+                      ))}
+                    </>
+                  )}
                 </section>
               </>
             )}
@@ -786,11 +974,14 @@ export default function Home() {
               <section>
                 <h2>{c.name}</h2>
                 <p>
-                  Gönderdiğinde ilk 12.000 karakterlik ders notun ve sorun
-                  Google Gemini hizmetiyle paylaşılır. Hassas bilgi gönderme.
+                  Gönderdiğinde notlarının ilk 40.000 karakteri, son 6 mesajın,
+                  ders tercihlerin, yanlış soruların ve sorun Google Gemini
+                  hizmetiyle paylaşılır. Hassas bilgi gönderme.
                 </p>
                 {c.chat.map((v, i) => (
                   <p key={i} style={{ whiteSpace: "pre-wrap" }}>
+                    <b>{i % 2 ? "Gemini" : "Sen"}</b>
+                    <br />
                     {v}
                   </p>
                 ))}
@@ -800,26 +991,11 @@ export default function Home() {
                     e.preventDefault();
                     const f = e.currentTarget;
                     const text = f.mode.value + " • " + f.ask.value;
-                    wait(true);
-                    try {
-                      const res = await fetch("/api/ai", {
-                        method: "POST",
-                        headers: { Authorization: "Bearer " + f.code.value },
-                        body: text + "\nKaynak:\n" + c.notes.slice(0, 12000),
-                      });
-                      const answer = await res.text();
-                      if (!res.ok) {
-                        warn(answer);
-                        return;
-                      }
-                      warn("");
+                    const answer = await ask(text);
+                    if (answer) {
                       c.chat.push(text, answer);
                       set((old) => ({ ...old }));
                       f.ask.value = "";
-                    } catch {
-                      warn("Bağlantı kurulamadı.");
-                    } finally {
-                      wait(false);
                     }
                   }}
                 >
@@ -837,13 +1013,9 @@ export default function Home() {
                     ))}
                   </select>
                   <input
-                    type="password"
-                    name="code"
-                    placeholder="AI erişim kodu"
-                    required
-                  />
-                  <input
                     name="ask"
+                    maxLength={2500}
+                    disabled={busy}
                     placeholder="Konuyla ilgili bir soru sor…"
                     required
                   />
@@ -880,6 +1052,44 @@ export default function Home() {
             )}
             {page === 8 && (
               <section>
+                <label>
+                  Bu cihazdaki profil
+                  <select
+                    disabled={busy}
+                    value={profile}
+                    onChange={(e) => switchTo(e.target.value)}
+                  >
+                    {profiles.map((k) => (
+                      <option key={k} value={k}>
+                        {k === profile
+                          ? s.name
+                          : JSON.parse(localStorage.getItem(k) || "{}").name ||
+                            "Öğrenci"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p>
+                  Profiller bu tarayıcıya özeldir. Aynı cihazdaki herkes
+                  profiller arasında geçiş yapabilir.
+                </p>
+                {!busy &&
+                  add("Profil oluştur", (name) => {
+                    const key = "student-" + crypto.randomUUID();
+                    localStorage.setItem(
+                      key,
+                      JSON.stringify({
+                        ...initial,
+                        name,
+                        courses: [course("İlk dersim")],
+                      }),
+                    );
+                    localStorage.setItem(
+                      "studentList",
+                      JSON.stringify([...profiles, key]),
+                    );
+                    switchTo(key);
+                  })}
                 <label>
                   Adın
                   <input

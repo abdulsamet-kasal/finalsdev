@@ -56,3 +56,51 @@ export async function extract(file: File) {
   }
   return file.text();
 }
+
+// Split the entire source into study blocks, preserving references to the original text.
+export function schedule(
+  notes: string,
+  minutes: number,
+  level: string,
+  days: number,
+  weak: string[],
+) {
+  const source = notes.trim();
+  if (!source) return [];
+  const count = Math.min(
+    Math.max(1, days),
+    Math.ceil(source.length / (minutes * (level === "Başlangıç" ? 30 : 60))),
+  );
+  const blocks = [];
+  let offset = 0;
+  for (let i = 0; i < count; i++) {
+    let end = offset + Math.ceil((source.length - offset) / (count - i));
+    if (i < count - 1) {
+      const space = source.lastIndexOf(" ", end);
+      if (space > offset + (end - offset) * 0.8) end = space;
+    }
+    const text = source.slice(offset, end).trim();
+    offset = end;
+    const review = Math.ceil(minutes * (weak.length ? 0.4 : 0.2));
+    blocks.push({
+      text,
+      title: text.slice(0, 72) + (text.length > 72 ? "…" : ""),
+      task:
+        minutes -
+        review +
+        " dk " +
+        (level === "Başlangıç"
+          ? "temel kavramları örneklerle açıkla"
+          : level === "İleri"
+            ? "sınav soruları yaz ve çöz"
+            : "ana fikirleri özetle") +
+        " · " +
+        review +
+        " dk " +
+        (weak.length
+          ? "yanlışını tekrar et — " + weak[i % weak.length]
+          : "notlara bakmadan kendini sına"),
+    });
+  }
+  return blocks;
+}

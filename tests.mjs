@@ -10,43 +10,49 @@ for (const [input, result] of [
   test(input.join(), () => assert.equal(required(input), result));
 
 import { POST } from "./app/api/ai/route.ts";
-test("Gemini sunucu erişimi ve kota kontrolü", async (t) => {
+import { schedule } from "./app/study.ts";
+test("Plan süreyi, düzeyi ve yanlışları kullanır", () => {
+  const notes = "Konu başlığı ".repeat(500);
+  const plan = schedule(notes, 15, "Başlangıç", 3, ["BFS"]);
+  assert.equal(plan.length, 3);
+  assert.match(plan[0].task, /9 dk.*temel.*6 dk.*BFS/);
+  assert.equal(plan.map((x) => x.text).join(" "), notes.trim());
+  assert.equal(schedule(notes, 60, "İleri", 8, []).length, 2);
+});
+test("Kod olmadan Gemini etkileşimi", async (t) => {
   const original = process.env;
   process.env = {
     ...original,
     GEMINI_API_KEY: "test-key",
-    FINALS_TOKEN: "test-code",
-    GEMINI_MODEL: "test-model",
+    GEMINI_MODEL: "gemini-4-hydrogen",
   };
   t.after(() => {
     process.env = original;
   });
-  const request = (code) =>
+  const request = () =>
     POST(
       new Request("https://example.org/api/ai", {
         method: "POST",
-        headers: { Authorization: "Bearer " + code },
+        headers: { "x-finals": "study" },
         body: "soru",
       }),
     );
-  const upstream = t.mock.method(globalThis, "fetch", async (url, opts) => {
-    assert.equal(
-      url,
-      "https://generativelanguage.googleapis.com/v1beta/models/test-model:generateContent",
-    );
-    assert.equal(opts.headers["x-goog-api-key"], "test-key");
-    assert.equal(JSON.parse(opts.body).contents[0].parts[0].text, "soru");
+  const mock = t.mock.method(globalThis, "fetch", async (url, opts) => {
     return Response.json({
-      candidates: [{ content: { parts: [{ text: "cevap" }] } }],
+      id: "test",
+      status: "completed",
+      steps: [
+        { type: "model_output", content: [{ type: "text", text: "cevap" }] },
+      ],
     });
   });
-  assert.equal((await request("wrong")).status, 401);
-  assert.equal(upstream.mock.callCount(), 0);
-  assert.equal(await (await request("test-code")).text(), "cevap");
-  upstream.mock.mockImplementation(
-    async () => new Response(null, { status: 429 }),
-  );
-  assert.equal((await request("test-code")).status, 429);
+  const r = await request();
+  assert.equal(await r.text(), "cevap");
+  const [url, opts] = mock.mock.calls[0].arguments;
+  assert.match(url.url, /interactions/);
+  const payload = await url.json();
+  assert.equal(payload.input, "soru");
+  assert.equal(payload.store, false);
   delete process.env.GEMINI_API_KEY;
-  assert.equal((await request("test-code")).status, 503);
+  assert.equal((await request()).status, 503);
 });
