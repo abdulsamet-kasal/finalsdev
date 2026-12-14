@@ -56,3 +56,48 @@ test("Kod olmadan Gemini etkileşimi", async (t) => {
   delete process.env.GEMINI_API_KEY;
   assert.equal((await request()).status, 503);
 });
+
+test("Gemini ayarlarını düzeltir ve 400 sebeplerini sırları göstermeden ayırır", async (t) => {
+  const original = process.env;
+  process.env = {
+    ...original,
+    GEMINI_API_KEY: 'GEMINI_API_KEY="test-secret"',
+    GEMINI_MODEL: '"Gemini 4 Hydrogen"',
+  };
+  t.after(() => {
+    process.env = original;
+  });
+  let detail = "";
+  t.mock.method(globalThis, "fetch", async (req) => {
+    assert.equal(req.headers.get("x-goog-api-key"), "test-secret");
+    assert.equal((await req.json()).model, "gemini-4-hydrogen");
+    return Response.json(
+      {
+        error: {
+          code: 400,
+          status: "INVALID_ARGUMENT",
+          message: detail + " test-secret",
+        },
+      },
+      { status: 400 },
+    );
+  });
+  for (const [reason, expected] of [
+    ["API key not valid", "geçersiz"],
+    ["User location is not supported", "bölgesinde"],
+    ["Invalid JSON payload", "biçimini"],
+    ["model not supported", "modele"],
+  ]) {
+    detail = reason;
+    const r = await POST(
+      new Request("https://example.org/api/ai", {
+        method: "POST",
+        headers: { "x-finals": "study", "x-real-ip": "test" },
+        body: "merhaba ip nedir?",
+      }),
+    );
+    const text = await r.text();
+    assert.ok(text.includes(expected), text);
+    assert.ok(!text.includes("test-secret"));
+  }
+});
