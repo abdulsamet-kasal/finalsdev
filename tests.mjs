@@ -24,8 +24,8 @@ test("Kod olmadan Gemini etkileşimi", async (t) => {
   process.env = {
     ...original,
     GEMINI_API_KEY: "test-key",
-    GEMINI_MODEL: "gemini-4-hydrogen",
   };
+  delete process.env.GEMINI_MODEL;
   t.after(() => {
     process.env = original;
   });
@@ -51,6 +51,7 @@ test("Kod olmadan Gemini etkileşimi", async (t) => {
   const [url, opts] = mock.mock.calls[0].arguments;
   assert.match(url.url, /interactions/);
   const payload = await url.json();
+  assert.equal(payload.model, "gemini-3.1-flash-lite");
   assert.equal(payload.input, "soru");
   assert.equal(payload.store, false);
   delete process.env.GEMINI_API_KEY;
@@ -62,7 +63,7 @@ test("Gemini ayarlarını düzeltir ve 400 sebeplerini sırları göstermeden ay
   process.env = {
     ...original,
     GEMINI_API_KEY: 'GEMINI_API_KEY="test-secret"',
-    GEMINI_MODEL: '"Gemini 4 Hydrogen"',
+    GEMINI_MODEL: '"Gemini 3.1 Flash Lite"',
   };
   t.after(() => {
     process.env = original;
@@ -70,7 +71,7 @@ test("Gemini ayarlarını düzeltir ve 400 sebeplerini sırları göstermeden ay
   let detail = "";
   t.mock.method(globalThis, "fetch", async (req) => {
     assert.equal(req.headers.get("x-goog-api-key"), "test-secret");
-    assert.equal((await req.json()).model, "gemini-4-hydrogen");
+    assert.equal((await req.json()).model, "gemini-3.1-flash-lite");
     return Response.json(
       {
         error: {
@@ -107,7 +108,7 @@ test("Belirsiz 400 sonrası aynı modelle sade metin, kota hatasında tek istek"
   process.env = {
     ...original,
     GEMINI_API_KEY: "test-secret",
-    GEMINI_MODEL: "gemini-4-hydrogen",
+    GEMINI_MODEL: "gemini-3.1-flash-lite",
   };
   t.after(() => {
     process.env = original;
@@ -127,7 +128,7 @@ test("Belirsiz 400 sonrası aynı modelle sade metin, kota hatasında tek istek"
       );
     assert.equal(
       req.url,
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent",
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent",
     );
     assert.equal(req.headers.get("x-goog-api-key"), "test-secret");
     assert.match((await req.json()).contents[0].parts[0].text, /ip nedir/);

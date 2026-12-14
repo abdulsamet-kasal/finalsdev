@@ -10,7 +10,11 @@ Derslerim ekranında ders ve görev ekle. PDF, DOCX, PPTX veya TXT dosyasından 
 
 ## İsteğe bağlı AI
 
-Sunucuda GEMINI_API_KEY tanımla. GEMINI_MODEL varsayılanı gemini-4-hydrogen. Kod sorulmaz. Herkese açık AI uç noktası çalışan sunucu örneği başına dakikada IP başına 6, toplam 24 istekle sınırlı. Dağıtık kota koruması için Vercel Firewall kullan. Google proje kotasını kontrol et.
+Yerelde proje kökündeki `.env.local` dosyasına `GEMINI_API_KEY=anahtarınız` satırını ekle ve geliştirme sunucusunu yeniden başlat. Vercel'de aynı değişkeni Production ortamına ekleyip yeniden dağıt. Önceki GEMINI_MODEL tanımını kaldırarak varsayılanı kullan. Anahtarı public klasörüne veya Git'e ekleme.
+
+[Google fiyatlandırmasına](https://ai.google.dev/gemini-api/docs/pricing) göre Flash-Lite ücretsiz katmanda kullanılabilir. AI Studio'da projenin Free Tier olduğunu doğrula. Ücretli projelerde aynı model ücret doğurabilir.
+
+Sunucuda GEMINI_API_KEY tanımla. GEMINI_MODEL varsayılanı gemini-3.1-flash-lite. Kod sorulmaz. Herkese açık AI uç noktası çalışan sunucu örneği başına dakikada IP başına 6, toplam 24 istekle sınırlı. Dağıtık kota koruması için Vercel Firewall kullan. Google proje kotasını kontrol et.
 
 Derslerim bölümünde not yükle, süreyi, tarihi ve seviyeyi ayarla. Bölümlere ayrılan yerel plan yanlışları da kullanır. Kart üretirken seçilen bölümün, sohbet ederken ders notlarının ilk 40.000 karakteri, ders tercihleri ve yanlışlar Google ile paylaşılır. Sohbette son altı mesajdan da bağlam gönderilir. Yerel profiller Ayarlar üzerinden yönetilir ve aynı tarayıcıdaki kişiler tarafından erişilebilir.
 

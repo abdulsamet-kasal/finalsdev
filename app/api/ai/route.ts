@@ -10,10 +10,10 @@ export async function POST(req: Request) {
     setting("GEMINI_MODEL")
       .replace(/^models\//i, "")
       .toLowerCase()
-      .replace(/[ _]+/g, "-") || "gemini-4-hydrogen";
+      .replace(/[ _]+/g, "-") || "gemini-3.1-flash-lite";
   if (!/^gemini-[a-z0-9.-]+$/.test(model))
     return new Response(
-      "GEMINI_MODEL geçersiz. Vercel’de yalnızca gemini-4-hydrogen yaz.",
+      "GEMINI_MODEL geçersiz. Vercel’de yalnızca gemini-3.1-flash-lite yaz.",
       { status: 503 },
     );
   if (/[^\x21-\x7e]/.test(apiKey))
