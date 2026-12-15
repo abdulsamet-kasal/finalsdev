@@ -6,3 +6,5 @@ next-env.d.ts
 public/pdf.worker.min.mjs
 
 api.txt
+
+.vercel

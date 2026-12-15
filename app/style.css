@@ -351,3 +351,48 @@ textarea {
     flex-basis: 100%;
   }
 }
+
+.importer {
+  background: var(--soft);
+  padding: 18px;
+  border-radius: 16px;
+  margin: 16px 0;
+}
+.importer input {
+  width: 100%;
+}
+.thread {
+  max-height: 55vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-top: 22px;
+  padding-right: 6px;
+}
+.thread p {
+  background: var(--bg);
+  color: var(--fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  width: fit-content;
+  max-width: 90%;
+  padding: 14px 18px;
+  border-radius: 16px 16px 16px 3px;
+  margin: 0 0 14px;
+}
+.thread b {
+  display: block;
+  font-size: 12px;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+.thread .mine {
+  background: var(--soft);
+  margin-left: auto;
+  border-radius: 16px 16px 3px 16px;
+}
+.assistant form {
+  margin-bottom: 0;
+}
+.assistant input {
+  flex: 1 1 190px;
+}

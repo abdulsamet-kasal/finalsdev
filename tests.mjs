@@ -25,7 +25,7 @@ test("Kod olmadan Gemini etkileşimi", async (t) => {
     ...original,
     GEMINI_API_KEY: "test-key",
   };
-  delete process.env.GEMINI_MODEL;
+  delete process.env.GOOGLE_API_KEY;
   t.after(() => {
     process.env = original;
   });
@@ -39,21 +39,15 @@ test("Kod olmadan Gemini etkileşimi", async (t) => {
     );
   const mock = t.mock.method(globalThis, "fetch", async (url, opts) => {
     return Response.json({
-      id: "test",
-      status: "completed",
-      steps: [
-        { type: "model_output", content: [{ type: "text", text: "cevap" }] },
-      ],
+      candidates: [{ content: { parts: [{ text: "cevap" }] } }],
     });
   });
   const r = await request();
   assert.equal(await r.text(), "cevap");
   const [url, opts] = mock.mock.calls[0].arguments;
-  assert.match(url.url, /interactions/);
+  assert.match(url.url, /gemini-3.1-flash-lite:generateContent/);
   const payload = await url.json();
-  assert.equal(payload.model, "gemini-3.1-flash-lite");
-  assert.equal(payload.input, "soru");
-  assert.equal(payload.store, false);
+  assert.equal(payload.contents[0].parts[0].text, "soru");
   delete process.env.GEMINI_API_KEY;
   assert.equal((await request()).status, 503);
 });
@@ -71,7 +65,7 @@ test("Gemini ayarlarını düzeltir ve 400 sebeplerini sırları göstermeden ay
   let detail = "";
   t.mock.method(globalThis, "fetch", async (req) => {
     assert.equal(req.headers.get("x-goog-api-key"), "test-secret");
-    assert.equal((await req.json()).model, "gemini-3.1-flash-lite");
+    assert.match(req.url, /gemini-3.1-flash-lite:generateContent/);
     return Response.json(
       {
         error: {
@@ -103,7 +97,7 @@ test("Gemini ayarlarını düzeltir ve 400 sebeplerini sırları göstermeden ay
   }
 });
 
-test("Belirsiz 400 sonrası aynı modelle sade metin, kota hatasında tek istek", async (t) => {
+test("Düşünce metni gizlenir, kota hatasında tek istek", async (t) => {
   const original = process.env;
   process.env = {
     ...original,
@@ -115,7 +109,7 @@ test("Belirsiz 400 sonrası aynı modelle sade metin, kota hatasında tek istek"
   });
   let status = 400;
   const mock = t.mock.method(globalThis, "fetch", async (req) => {
-    if (req.url.endsWith("/interactions"))
+    if (status === 429)
       return Response.json(
         {
           error: {
@@ -154,8 +148,48 @@ test("Belirsiz 400 sonrası aynı modelle sade metin, kota hatasında tek istek"
       }),
     );
   assert.equal(await (await call()).text(), "İnternet Protokolü");
-  assert.equal(mock.mock.callCount(), 2);
+  assert.equal(mock.mock.callCount(), 1);
   status = 429;
   assert.equal((await call()).status, 429);
-  assert.equal(mock.mock.callCount(), 3);
+  assert.equal(mock.mock.callCount(), 2);
+});
+
+import { readExams, courseKey } from "./app/study.ts";
+test("Takvim geçersiz tarihleri reddeder ve ders adlarını eşler", () => {
+  assert.equal(courseKey("FİZİK - 1"), courseKey("Fizik 1"));
+  assert.deepEqual(
+    readExams(
+      JSON.stringify([
+        { name: "Mat", exam: "2026-02-29" },
+        { name: "Fizik", exam: "2027-01-05", time: "25:11", room: "A" },
+      ]),
+    ),
+    [{ name: "Fizik", exam: "2027-01-05", time: "", room: "A" }],
+  );
+});
+test("OCR sadece JPEG alır ve program için JSON ister", async (t) => {
+  const original = process.env;
+  process.env = { ...original, GEMINI_API_KEY: "mock" };
+  t.after(() => {
+    process.env = original;
+  });
+  const mock = t.mock.method(globalThis, "fetch", async (req) => {
+    const data = await req.json();
+    assert.equal(data.contents[0].parts[1].inlineData.mimeType, "image/jpeg");
+    assert.equal(data.generationConfig.responseMimeType, "application/json");
+    return Response.json({
+      candidates: [{ content: { parts: [{ text: "[]" }] } }],
+    });
+  });
+  const call = (image) =>
+    POST(
+      new Request("https://example.org/api/ai", {
+        method: "POST",
+        headers: { "x-finals": "study", "x-document": "exam" },
+        body: JSON.stringify({ image }),
+      }),
+    );
+  assert.equal((await call("xx")).status, 400);
+  assert.equal(await (await call("/9j/")).text(), "[]");
+  assert.equal(mock.mock.callCount(), 1);
 });

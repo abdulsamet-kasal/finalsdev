@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import {
   LayoutGrid,
   BookOpen,
@@ -23,7 +23,7 @@ import {
   Settings,
   ChevronRight,
 } from "lucide-react";
-import { required, extract, schedule } from "./study";
+import { required, extract, schedule, courseKey, readExams } from "./study";
 const labels = [
   "Genel bakış",
   "Derslerim",
@@ -63,6 +63,8 @@ function course(
   return {
     name,
     exam,
+    time: "",
+    room: "",
     notes: "",
     level: "Orta",
     daily: 30,
@@ -75,7 +77,7 @@ function course(
       wrong: false,
       star: false,
     })),
-    chat: [] as string[],
+    chat: [] as string[], // Legacy course conversations are migrated on load.
   };
 }
 const initial = {
@@ -83,6 +85,7 @@ const initial = {
   dark: false,
   minutes: 25,
   selected: 0,
+  conversation: [] as string[],
   history: [] as { date: string; name: string; right: number; total: number }[],
   focus: [] as string[],
   courses: [
@@ -147,6 +150,12 @@ export default function Home() {
     index: number;
     flags: boolean[];
   } | null>(null);
+  const [draft, write] = useState("");
+  const [pending, send] = useState("");
+  const thread = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (thread.current) thread.current.scrollTop = thread.current.scrollHeight;
+  }, [page, pending, s.conversation?.length]);
   const [profile, choose] = useState("finals");
   const [profiles, profilesSet] = useState<string[]>([]);
   const [report, result] = useState<string[]>([]);
@@ -159,6 +168,9 @@ export default function Home() {
     const d =
       JSON.parse(localStorage.getItem(key) || "null") ||
       structuredClone(initial);
+    d.conversation ??= d.courses.flatMap(
+      (x: ReturnType<typeof course>) => x.chat || [],
+    );
     set(d);
     tick(d.minutes * 60);
     load(true);
@@ -190,16 +202,53 @@ export default function Home() {
     wait(true);
     warn("");
     try {
-      const prompt = JSON.stringify({
-        ders: c.name,
-        seviye: level,
-        günlükDakika: daily,
-        sınav: c.exam,
-        zorlandıklarım: weak.slice(0, 5).map((x) => x.slice(0, 200)),
-        geçmiş: history ? c.chat.slice(-6).map((x) => x.slice(0, 1200)) : [],
-        notlar: source.slice(0, 40000),
-        istek: text,
-      });
+      const query = text.toLocaleLowerCase("tr");
+      const relevant = history
+        ? [...s.courses]
+            .sort((a, b) => b.name.length - a.name.length)
+            .find((x) => query.includes(x.name.toLocaleLowerCase("tr"))) || c
+        : c;
+      const context = history
+        ? {
+            bugün: date(),
+            ders: relevant.name,
+            dersler: s.courses.slice(0, 35).map((x) => ({
+              ders: x.name.slice(0, 80),
+              sınav: x.exam,
+              saat: x.time,
+              salon: x.room,
+              yanlış: x.cards
+                .filter((a) => a.wrong)
+                .slice(0, 2)
+                .map((a) => a.q.slice(0, 100)),
+              görev: x.topics
+                .filter((a) => !a.done)
+                .slice(0, 2)
+                .map((a) => a.title.slice(0, 80)),
+            })),
+            sonTestler: s.history.slice(0, 5),
+            odakSeansı: s.focus.length,
+            geçmiş: s.conversation.slice(-12).map((x) => x.slice(0, 900)),
+            notlar: relevant.notes.slice(-20000),
+            istek: text,
+          }
+        : {
+            ders: c.name,
+            seviye: level,
+            günlükDakika: daily,
+            sınav: c.exam,
+            zorlandıklarım: weak.slice(0, 5).map((x) => x.slice(0, 200)),
+            notlar: source.slice(0, 40000),
+            istek: text,
+          };
+      let prompt = JSON.stringify(context);
+      while (prompt.length > 60000 && context.notlar.length) {
+        context.notlar = context.notlar.slice(
+          0,
+          Math.floor(context.notlar.length * 0.7),
+        );
+        prompt = JSON.stringify(context);
+      }
       const res = await fetch("/api/ai", {
         method: "POST",
         headers: { "x-finals": "study" },
@@ -207,6 +256,7 @@ export default function Home() {
       });
       const answer = await res.text();
       if (!res.ok) throw Error(answer.slice(0, 250));
+      if (history) s.selected = s.courses.indexOf(relevant);
       return answer;
     } catch (e) {
       warn(e instanceof Error ? e.message : "Bağlantı kurulamadı.");
@@ -254,6 +304,85 @@ export default function Home() {
       warn("Yeni kart oluşturulamadı. Farklı bir not bölümü dene.");
     }
   }
+  async function upload(file: File, exam: boolean) {
+    wait(true);
+    warn("Belge okunuyor…");
+    try {
+      const pages = await extract(file, exam, warn);
+      if (exam) {
+        const rows = pages.flatMap(readExams);
+        if (!rows.length)
+          throw Error(
+            "Tam tarihli sınav bulunamadı. Yıl ve ders adları görünür olmalı.",
+          );
+        const seen = new Set<string>();
+        let skipped = 0;
+        for (const row of rows) {
+          const key = courseKey(row.name);
+          const matches = s.courses.filter((x) => courseKey(x.name) === key);
+          if (seen.has(key) || matches.length > 1) {
+            skipped++;
+            continue;
+          }
+          seen.add(key);
+          const target = matches[0] || course(row.name);
+          if (!matches.length) s.courses.push(target);
+          if (target.exam !== row.exam) {
+            target.time = "";
+            target.room = "";
+          }
+          target.exam = row.exam;
+          target.time = row.time || target.time;
+          target.room = row.room || target.room;
+        }
+        warn(
+          seen.size +
+            " sınav işlendi. " +
+            (skipped
+              ? skipped + " tekrarlı veya belirsiz kayıt atlandı. "
+              : "") +
+            "Tarih ve saatleri kontrol et.",
+        );
+      } else {
+        const text = pages.join("\n").trim();
+        if (!text) throw Error("Not bulunamadı.");
+        if (c.notes.includes(text)) throw Error("Bu metin zaten notlarında.");
+        c.notes = [c.notes, text].filter(Boolean).join("\n\n");
+        warn(c.name + " notlarına eklendi.");
+      }
+      set((old) => ({ ...old }));
+    } catch (e) {
+      warn(e instanceof Error ? e.message : "Belge okunamadı.");
+    } finally {
+      wait(false);
+    }
+  }
+  function uploader(exam: boolean) {
+    return (
+      <div className="importer">
+        <b>{exam ? "Final programını içe aktar" : "Notlarını içe aktar"}</b>
+        <p>
+          {exam
+            ? "PDF veya fotoğraftaki sınavlar takvime eklenir. Aynı adlı derslerin tarihi güncellenir. Program sayfaları Google Gemini’ye gönderilir."
+            : "PDF, fotoğraf, DOCX, PPTX veya TXT seç. Fotoğraflar ve taranmış sayfalar metin tanıma için Google Gemini’ye gönderilir."}{" "}
+          En fazla 12 MB.
+        </p>
+        <input
+          type="file"
+          aria-label={exam ? "Final programı yükle" : "Ders notu yükle"}
+          disabled={busy}
+          accept={
+            ".pdf,.jpg,.jpeg,.png,.webp" + (exam ? "" : ",.txt,.docx,.pptx")
+          }
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) void upload(file, exam);
+          }}
+        />
+      </div>
+    );
+  }
   function save() {
     set({ ...s });
   }
@@ -261,6 +390,7 @@ export default function Home() {
     if (quiz && p !== 2) return;
     s.selected = i;
     save();
+    warn("");
     go(p);
     turn(false);
     result([]);
@@ -529,7 +659,7 @@ export default function Home() {
           <>
             <div className="line">
               <h1>{labels[page]}</h1>
-              {[1, 2, 3, 6].includes(page) && chooser}
+              {[1, 2, 3].includes(page) && chooser}
             </div>
             {page === 1 && (
               <>
@@ -547,34 +677,7 @@ export default function Home() {
                 </section>
                 <section>
                   <h2>Ders notları</h2>
-                  <p>
-                    PDF, DOCX, PPTX veya TXT yükle. Çalışma planın aşağıda
-                    otomatik hazırlanır.
-                  </p>
-                  <input
-                    type="file"
-                    disabled={busy}
-                    accept=".pdf,.txt,.docx,.pptx"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = "";
-                      warn("");
-                      if (!file) return;
-                      wait(true);
-                      try {
-                        const text = await extract(file);
-                        if (!text.trim()) throw Error();
-                        c.notes += "\n" + text;
-                        set((old) => ({ ...old }));
-                      } catch {
-                        warn(
-                          "Belge okunamadı. Metin içeren en fazla 12 MB dosya seç.",
-                        );
-                      } finally {
-                        wait(false);
-                      }
-                    }}
-                  />
+                  {uploader(false)}{" "}
                   <textarea
                     placeholder="Notlarını yaz veya belge seç…"
                     value={c.notes}
@@ -684,10 +787,13 @@ export default function Home() {
             {page === 4 && (
               <section>
                 <h2>Final tarihleri</h2>
+                {uploader(true)}
                 {s.courses.map((x, i) => (
-                  <label key={i}>
-                    {x.name}
+                  <div className="line" key={i}>
+                    <b>{x.name}</b>
                     <input
+                      aria-label={x.name + " tarih"}
+                      disabled={busy}
                       type="date"
                       value={x.exam}
                       onChange={(e) => {
@@ -695,9 +801,30 @@ export default function Home() {
                         save();
                       }}
                     />
-                  </label>
+                    <input
+                      type="time"
+                      aria-label={x.name + " saat"}
+                      disabled={busy}
+                      value={x.time || ""}
+                      onChange={(e) => {
+                        x.time = e.target.value;
+                        save();
+                      }}
+                    />
+                    <input
+                      aria-label={x.name + " salon"}
+                      maxLength={80}
+                      placeholder="Salon"
+                      disabled={busy}
+                      value={x.room || ""}
+                      onChange={(e) => {
+                        x.room = e.target.value;
+                        save();
+                      }}
+                    />
+                  </div>
                 ))}
-                <button onClick={() => navigate(1)}>
+                <button disabled={busy} onClick={() => navigate(1)}>
                   Ders ekle <Plus />
                 </button>
               </section>
@@ -971,56 +1098,68 @@ export default function Home() {
               </section>
             )}
             {page === 6 && (
-              <section>
-                <h2>{c.name}</h2>
-                <p>
-                  Gönderdiğinde notlarının ilk 40.000 karakteri, son 6 mesajın,
-                  ders tercihlerin, yanlış soruların ve sorun Google Gemini
-                  hizmetiyle paylaşılır. Hassas bilgi gönderme.
-                </p>
-                {c.chat.map((v, i) => (
-                  <p key={i} style={{ whiteSpace: "pre-wrap" }}>
-                    <b>{i % 2 ? "Gemini" : "Sen"}</b>
-                    <br />
-                    {v}
-                  </p>
-                ))}
+              <section className="assistant">
+                <h2>
+                  <Sparkles /> Çalışma sohbeti
+                </h2>
+                <small>
+                  Son mesajların, derslerin, sınavların, görevlerin, test
+                  sonuçların ve ilgili notların yanıt için Google Gemini’ye
+                  gönderilir. Hassas bilgi paylaşma.
+                </small>
+                <div className="thread" role="log" ref={thread}>
+                  {!s.conversation.length && !pending && (
+                    <p>
+                      Merhaba {s.name}!{" "}
+                      {exams.length
+                        ? exams[0].name + " sınavından başlayabiliriz. "
+                        : ""}
+                      Bugün neye çalışalım?
+                    </p>
+                  )}
+                  {s.conversation.map((v, i) => (
+                    <p key={i} className={i % 2 ? "" : "mine"}>
+                      <b>{i % 2 ? "Gemini" : "Sen"}</b>
+                      {v}
+                    </p>
+                  ))}
+                  {pending && (
+                    <>
+                      <p className="mine">
+                        <b>Sen</b>
+                        {pending}
+                      </p>
+                      <p>Yanıt hazırlanıyor…</p>
+                    </>
+                  )}
+                </div>
                 <form
-                  className="stack"
                   onSubmit={async (e) => {
                     e.preventDefault();
-                    const f = e.currentTarget;
-                    const text = f.mode.value + " • " + f.ask.value;
+                    const text = draft.trim();
+                    if (!text || busy) return;
+                    send(text);
+                    write("");
                     const answer = await ask(text);
                     if (answer) {
-                      c.chat.push(text, answer);
+                      s.conversation.push(text, answer);
                       set((old) => ({ ...old }));
-                      f.ask.value = "";
-                    }
+                    } else write(text);
+                    send("");
                   }}
                 >
-                  <select name="mode">
-                    {[
-                      "Öğretmen",
-                      "Özet",
-                      "Sınav hazırla",
-                      "Sokratik",
-                      "Hızlı tekrar",
-                      "Yanlış analizi",
-                      "Belge sohbeti",
-                    ].map((m) => (
-                      <option key={m}>{m}</option>
-                    ))}
-                  </select>
                   <input
                     name="ask"
+                    aria-label="Mesaj"
                     maxLength={2500}
                     disabled={busy}
-                    placeholder="Konuyla ilgili bir soru sor…"
+                    placeholder="Bir soru sor veya nasıl çalışmak istediğini anlat…"
+                    value={draft}
+                    onChange={(e) => write(e.target.value)}
                     required
                   />
-                  <button disabled={busy} className="primary">
-                    {busy ? "Bekle…" : "Gönder"}
+                  <button disabled={busy || !draft.trim()} className="primary">
+                    Gönder
                   </button>
                 </form>
               </section>
