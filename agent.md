@@ -34,3 +34,9 @@ Gemini anahtarı yalnızca sunucudaki GEMINI_API_KEY üzerinden okunur. api.txt 
 - app/auth.ts Better Auth ve PostgreSQL bağlantısını kurar. Şema için scripts/migrate.mjs kullan. app/api/workspace/route.ts oturum sahibine göre okur ve sürüm kontrolüyle yazar. Satırın sahibi asla istemciden belirlenmez. app/workspace.ts veriyi doğrular. Dosya içeriğinden çıkarılan metin dahil alan başına sınır 4 MB.
 - Örnek dersler ve yerel profil seçimi kaldırıldı. İlk dersten önce isteğe bağlı eski kayıt aktarımı var. AI ve OCR oturum gerektirir. E-posta doğrulaması ve parola sıfırlama kurulmadı.
 - Üretim derlemesi ve Edge üzerinde iki test hesabıyla kayıt, çıkış, tekrar giriş, mobil görünüm, not kalıcılığı, hesap ayrımı, eski sürüm reddi ve sohbet doğrulandı. Test hesapları temizlendi.
+
+### 2026-12-15 · Yönetici onayı, IP, belgeler ve mobil görünüm
+- scripts/migrate.mjs ile study_access tablosu eklendi. Sahibi tarafından onaylanan mevcut tek hesap yönetici yapıldı. Yeni kayıtlara yönetici rolü otomatik verilmez. app/auth.ts oturumu, onayı ve tek IP iznini denetler. Yönetici kilitlenmemesi için IP kontrolünden muaftır. Yerel testte geri döngü adresi kullanılır. Canlı ortamda Vercel istemci adresini sağlar. app/api/admin sadece yöneticilere açıktır.
+- Kullanıcının tercihiyle e-posta doğrulaması ve şifre sıfırlama ertelendi. Neon yönetilen kimlik hizmetinin paylaşımlı e-posta göndericisi canlı Better Auth sunucumuz için uygun değil.
+- app/materials.ts PDF ve fotoğrafları işler. Eski sohbetler archive içinde korunur. app/workspace.ts AI testlerinin doğru cevabını ve dört benzersiz şıkkını doğrular. Sohbet dosya başına açılır. Konu görevleri, kartlar ve AI testleri derse kaydedilir.
+- Ayrı test veritabanında yönetici onayı, yanlış IP, IP güncelleme, erişim iptali, PDF ve fotoğraf, test çözme ve sohbet geçişi Edge ile denendi. 320–1440 px sohbet ve 360 px diğer ekranlarda sayfa genişliği kontrol edildi.

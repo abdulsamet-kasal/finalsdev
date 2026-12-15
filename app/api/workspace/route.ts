@@ -1,9 +1,14 @@
-import { db, account } from "../../auth";
+import { db, account, access } from "../../auth";
 import { blank, workspace } from "../../workspace";
 
 export async function GET(req: Request) {
-  const user = await account(req);
+  const user = await access(req);
   if (!user) return new Response(null, { status: 401 });
+  if (!user.allowed)
+    return Response.json(
+      { reason: user.approved ? "ip" : "pending", ip: user.ip },
+      { status: 403, headers: { "Cache-Control": "no-store" } },
+    );
   const { rows } = await db.query(
     "SELECT data,revision FROM study_workspace WHERE user_id=$1",
     [user.id],
@@ -12,6 +17,7 @@ export async function GET(req: Request) {
     {
       id: user.id,
       email: user.email,
+      admin: user.admin,
       revision: rows[0]?.revision ?? 0,
       data: rows[0]?.data ?? blank(user.name),
     },

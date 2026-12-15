@@ -228,3 +228,28 @@ test("Eski tarayıcı verisinden notlar ve sohbet aktarılır", () => {
   assert.equal(value.courses[0].notes, "Kuvvet");
   assert.equal(value.courses[0].daily, 30);
 });
+
+import { materials } from "./app/workspace.ts";
+test("AI testi dört farklı şık ve şıklarla birebir eşleşen cevap ister", () => {
+  const set = {
+    subject: "Fizik",
+    summary: "Kuvvet",
+    topics: ["Hareket"],
+    cards: [{ q: "Birim?", a: "Newton" }],
+    questions: [{ q: "Kuvvet birimi?", a: "N", options: ["J", "N", "W", "V"] }],
+  };
+  assert.ok(materials.safeParse(set).success);
+  set.questions[0].a = "X";
+  assert.equal(materials.safeParse(set).success, false);
+  set.questions[0].a = "N";
+  set.questions[0].options[0] = "N";
+  assert.equal(materials.safeParse(set).success, false);
+});
+test("Eski kayıtlarda sohbet arşivi zorunlu değil, yeni kayıtlarda korunur", () => {
+  const user = blank("Ada");
+  assert.ok(workspace.safeParse(user).success);
+  user.archive = [
+    { title: "Biyoloji", subject: "Biyoloji", messages: ["Soru", "Yanıt"] },
+  ];
+  assert.deepEqual(workspace.parse(user).archive, user.archive);
+});

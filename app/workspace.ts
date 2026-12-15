@@ -8,6 +8,18 @@ const card = z.object({
   wrong: z.boolean(),
   star: z.boolean(),
 });
+const text = z.string().trim().min(1).max(1000);
+const pair = z.object({ q: text, a: text });
+const question = pair
+  .extend({ options: z.array(text).length(4) })
+  .refine((x) => new Set(x.options).size === 4 && x.options.includes(x.a));
+export const materials = z.object({
+  subject: z.string().trim().min(1).max(100),
+  summary: z.string().trim().min(1).max(5000),
+  topics: z.array(text).min(1).max(20),
+  cards: z.array(pair).min(1).max(30),
+  questions: z.array(question).min(1).max(20),
+});
 const course = z.object({
   name: z.string().min(1),
   exam: z.string(),
@@ -18,6 +30,9 @@ const course = z.object({
   daily: z.number().int().min(1).max(1440).default(30),
   topics: z.array(z.object({ title: z.string(), done: z.boolean() })),
   cards: z.array(card),
+  tests: z
+    .array(z.object({ title: z.string(), questions: z.array(question).min(1) }))
+    .optional(),
 });
 export const workspace = z
   .object({
@@ -26,6 +41,13 @@ export const workspace = z
     minutes: z.number().int().min(1).max(180),
     selected: z.number().int().min(0),
     conversation: strings,
+    chatTitle: z.string().optional(),
+    chatSubject: z.string().optional(),
+    archive: z
+      .array(
+        z.object({ title: z.string(), subject: z.string(), messages: strings }),
+      )
+      .optional(),
     focus: strings,
     history: z.array(
       z.object({

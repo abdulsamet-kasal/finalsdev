@@ -10,6 +10,14 @@ try {
  data jsonb,
  updated_at timestamptz NOT NULL DEFAULT now()
  )`);
+  await db.query(`CREATE TABLE IF NOT EXISTS study_access(
+ user_id text PRIMARY KEY REFERENCES "user"(id) ON DELETE CASCADE,
+ admin boolean NOT NULL DEFAULT false,
+ approved boolean NOT NULL DEFAULT false,
+ allowed_ip inet,
+ last_ip inet,
+ CHECK (NOT approved OR admin OR allowed_ip IS NOT NULL)
+ )`);
   console.log("Hesap ve çalışma alanı tabloları hazır.");
 } finally {
   await db.end();

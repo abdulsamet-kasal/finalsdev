@@ -22,9 +22,12 @@ import {
   Circle,
   Settings,
   ChevronRight,
+  Paperclip,
 } from "lucide-react";
 import { required, extract, schedule, courseKey, readExams } from "./study";
 import { Gate, useCloud, ImportLocal, type Profile } from "./account";
+import { prepare, switchChat } from "./materials";
+import { Admin } from "./admin";
 import type { Workspace } from "./workspace";
 const labels = [
   "Genel bakış",
@@ -87,6 +90,7 @@ export default function Home() {
   return <Gate>{(user) => <Study key={user.id} user={user} />}</Gate>;
 }
 function Study({ user }: { user: Profile }) {
+  const [panel, openPanel] = useState(false);
   const [s, set] = useState(user.data);
   const { logout, feedback } = useCloud(user, s);
   const [page, go] = useState(0),
@@ -110,7 +114,7 @@ function Study({ user }: { user: Profile }) {
   const thread = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (thread.current) thread.current.scrollTop = thread.current.scrollHeight;
-  }, [page, pending, s.conversation?.length]);
+  }, [page, pending, s.conversation, s.conversation.length]);
   const [report, result] = useState<string[]>([]);
   useEffect(() => {
     time(Date.now());
@@ -133,7 +137,9 @@ function Study({ user }: { user: Profile }) {
       const relevant = history
         ? [...s.courses]
             .sort((a, b) => b.name.length - a.name.length)
-            .find((x) => query.includes(x.name.toLocaleLowerCase("tr"))) || c
+            .find((x) => query.includes(x.name.toLocaleLowerCase("tr"))) ||
+          s.courses.find((x) => x.name === s.chatSubject) ||
+          c
         : c;
       const context = history
         ? {
@@ -183,7 +189,10 @@ function Study({ user }: { user: Profile }) {
       });
       const answer = await res.text();
       if (!res.ok) throw Error(answer.slice(0, 250));
-      if (history) s.selected = s.courses.indexOf(relevant);
+      if (history) {
+        s.selected = s.courses.indexOf(relevant);
+        s.chatSubject = relevant.name;
+      }
       return answer;
     } catch (e) {
       warn(e instanceof Error ? e.message : "Bağlantı kurulamadı.");
@@ -284,6 +293,98 @@ function Study({ user }: { user: Profile }) {
       wait(false);
     }
   }
+  function chooseChat(index = -1) {
+    switchChat(s, index);
+    write("");
+    warn("");
+    save();
+  }
+  async function studyFile(file: File) {
+    wait(true);
+    warn("Notlar okunuyor…");
+    try {
+      const pack = await prepare(file, user.id, s, warn);
+      const next = structuredClone(s);
+      switchChat(next);
+      let target = next.courses.find(
+        (x) => courseKey(x.name) === courseKey(pack.subject),
+      );
+      if (!target) {
+        target = course(pack.subject);
+        next.courses.push(target);
+      }
+      next.selected = next.courses.indexOf(target);
+      const title = file.name.slice(0, 100);
+      if (!target.notes.includes(pack.notes))
+        target.notes = [target.notes, pack.notes].filter(Boolean).join("\n\n");
+      let added = 0;
+      for (const item of pack.cards) {
+        if (!target.cards.some((a) => a.q === item.q)) {
+          target.cards.push({
+            ...item,
+            due: 0,
+            gap: 0,
+            wrong: false,
+            star: false,
+          });
+          added++;
+        }
+      }
+      for (const topic of pack.topics)
+        if (!target.topics.some((a) => a.title === topic))
+          target.topics.push({ title: topic, done: false });
+      target.tests ??= [];
+      if (
+        !target.tests.some(
+          (t) => JSON.stringify(t.questions) === JSON.stringify(pack.questions),
+        )
+      )
+        target.tests.unshift({ title, questions: pack.questions });
+      next.chatTitle = title;
+      next.chatSubject = target.name;
+      next.conversation = [
+        "📎 " + title,
+        target.name +
+          " · " +
+          added +
+          " yeni kart · " +
+          pack.questions.length +
+          " soruluk test\n\n" +
+          pack.summary +
+          "\n\nÇalışma konuları\n• " +
+          pack.topics.join("\n• "),
+      ];
+      if (new Blob([JSON.stringify(next)]).size > 4000000)
+        throw Error("Çalışma alanına sığmadı. Daha kısa bir belge dene.");
+      set(next);
+      write("");
+      warn("");
+      go(6);
+    } catch (e) {
+      warn(e instanceof Error ? e.message : "Belge işlenemedi.");
+    } finally {
+      wait(false);
+    }
+  }
+  function attachment() {
+    return (
+      <label className="attach">
+        <Paperclip />
+        Not yükle
+        <input
+          aria-label="AI ders notu yükle"
+          disabled={busy}
+          type="file"
+          accept=".pdf,.png,.webp,.jpg,.jpeg"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) void studyFile(file);
+          }}
+        />
+      </label>
+    );
+  }
   function uploader(exam: boolean) {
     return (
       <div className="importer">
@@ -318,6 +419,7 @@ function Study({ user }: { user: Profile }) {
     s.selected = i;
     save();
     warn("");
+    openPanel(false);
     go(p);
     turn(false);
     result([]);
@@ -441,6 +543,12 @@ function Study({ user }: { user: Profile }) {
             {logout}
           </div>
           <small>{user.email}</small>
+          {user.admin && (
+            <details>
+              <summary>Yönetim</summary>
+              <Admin id={user.id} />
+            </details>
+          )}
           <h1>İlk dersini ekle</h1>
           <p>
             Ders adını yaz veya final programını yükleyerek derslerini otomatik
@@ -449,6 +557,13 @@ function Study({ user }: { user: Profile }) {
           {feedback}
           {error && <p role="alert">{error}</p>}
           {!busy && add("Ders ekle", addCourse)}
+          <div className="importer">
+            {attachment()}
+            <p>
+              PDF veya fotoğrafı Google Gemini ile işle. Ders, konular, kartlar
+              ve test yeni sohbette oluşturulur.
+            </p>
+          </div>
           {uploader(true)}
           {!busy && user.revision === 0 && (
             <ImportLocal
@@ -477,7 +592,7 @@ function Study({ user }: { user: Profile }) {
           {icons.map((Icon, i) => (
             <button
               key={i}
-              className={page === i ? "active" : ""}
+              className={!panel && page === i ? "active" : ""}
               disabled={busy || (!!quiz && i !== 2)}
               onClick={() => navigate(i)}
             >
@@ -485,11 +600,21 @@ function Study({ user }: { user: Profile }) {
               {labels[i]}
             </button>
           ))}
+          {user.admin && (
+            <button
+              className={panel ? "active" : ""}
+              disabled={busy || !!quiz}
+              onClick={() => openPanel(!panel)}
+            >
+              <Settings />
+              Yönetim
+            </button>
+          )}
         </nav>
       </aside>
       <main>
         <header>
-          <b>{labels[page]}</b>
+          <b>{panel ? "Yönetim" : labels[page]}</b>
           <small>
             {new Date(now).toLocaleDateString("tr", {
               weekday: "long",
@@ -517,7 +642,9 @@ function Study({ user }: { user: Profile }) {
         </header>
         {feedback}
         {error && <p role="alert">{error}</p>}
-        {page === 0 ? (
+        {panel && user.admin ? (
+          <Admin id={user.id} />
+        ) : page === 0 ? (
           <>
             <article>
               <small>FİNAL DÖNEMİ</small>
@@ -657,7 +784,13 @@ function Study({ user }: { user: Profile }) {
                       save();
                     }}
                   />
-                  <button onClick={() => navigate(6)}>
+                  <button
+                    onClick={() => {
+                      if (s.chatSubject !== c.name) chooseChat();
+                      s.chatSubject = c.name;
+                      navigate(6);
+                    }}
+                  >
                     Notlarla sohbet et <Sparkles />
                   </button>
                 </section>
@@ -985,6 +1118,38 @@ function Study({ user }: { user: Profile }) {
                         ))}
                       </>
                     )}
+                    {c.tests?.map((test, i) => (
+                      <div className="line" key={i}>
+                        <b>
+                          {test.title} · {test.questions.length} soru
+                        </b>
+                        <button
+                          className="primary"
+                          onClick={() => {
+                            const questions = shuffle(test.questions);
+                            start({
+                              cards: questions.map(({ q, a }) => ({
+                                q,
+                                a,
+                                wrong: false,
+                                due: 0,
+                                gap: 0,
+                                star: false,
+                              })),
+                              choices: questions.map((q) => shuffle(q.options)),
+                              answers: [],
+                              flags: [],
+                              index: 0,
+                              until:
+                                Date.now() +
+                                60000 * Math.max(5, questions.length * 2),
+                            });
+                          }}
+                        >
+                          AI testini başlat
+                        </button>
+                      </div>
+                    ))}
                     <h2>Final denemesi</h2>
                     <p>
                       Sorular seçili dersin tekrar kartlarından hazırlanır. Kısa
@@ -1071,13 +1236,38 @@ function Study({ user }: { user: Profile }) {
             {page === 6 && (
               <section className="assistant">
                 <h2>
-                  <Sparkles /> Çalışma sohbeti
+                  <Sparkles /> {s.chatTitle || "Çalışma sohbeti"}
                 </h2>
                 <small>
-                  Son mesajların, derslerin, sınavların, görevlerin, test
-                  sonuçların ve ilgili notların yanıt için Google Gemini’ye
-                  gönderilir. Hassas bilgi paylaşma.
+                  PDF veya fotoğraf yüklediğinde yeni sohbette konu, kart ve
+                  test hazırlanır. Dosyaların, son mesajların, derslerin,
+                  sınavların, görevlerin, test sonuçların ve ilgili notların
+                  yanıt için Google Gemini’ye gönderilir. Hassas bilgi paylaşma.
                 </small>
+                <div className="line chatTools">
+                  {attachment()}
+                  <button disabled={busy} onClick={() => chooseChat()}>
+                    <Plus />
+                    Yeni sohbet
+                  </button>
+                  {!!s.archive?.length && (
+                    <select
+                      disabled={busy}
+                      aria-label="Geçmiş sohbetler"
+                      value=""
+                      onChange={(e) => chooseChat(Number(e.target.value))}
+                    >
+                      <option value="" disabled>
+                        Geçmiş sohbetler
+                      </option>
+                      {s.archive.map((a, i) => (
+                        <option key={i} value={i}>
+                          {a.title}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
                 <div className="thread" role="log" ref={thread}>
                   {!s.conversation.length && !pending && (
                     <p>
@@ -1104,7 +1294,36 @@ function Study({ user }: { user: Profile }) {
                     </>
                   )}
                 </div>
+                {s.chatTitle &&
+                  s.courses.some((x) => x.name === s.chatSubject) && (
+                    <div className="line shortcuts">
+                      {[
+                        [1, "Konular"],
+                        [3, "Kartlar"],
+                        [2, "Testler"],
+                      ].map(([to, label]) => (
+                        <button
+                          key={to}
+                          disabled={busy}
+                          onClick={() =>
+                            navigate(
+                              Number(to),
+                              Math.max(
+                                0,
+                                s.courses.findIndex(
+                                  (x) => x.name === s.chatSubject,
+                                ),
+                              ),
+                            )
+                          }
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 <form
+                  className="composer"
                   onSubmit={async (e) => {
                     e.preventDefault();
                     const text = draft.trim();
@@ -1119,7 +1338,18 @@ function Study({ user }: { user: Profile }) {
                     send("");
                   }}
                 >
-                  <input
+                  <textarea
+                    rows={2}
+                    onKeyDown={(e) => {
+                      if (
+                        e.key === "Enter" &&
+                        !e.shiftKey &&
+                        !e.nativeEvent.isComposing
+                      ) {
+                        e.preventDefault();
+                        e.currentTarget.form?.requestSubmit();
+                      }
+                    }}
                     name="ask"
                     aria-label="Mesaj"
                     maxLength={2500}
@@ -1164,6 +1394,11 @@ function Study({ user }: { user: Profile }) {
               <section>
                 <div className="line">
                   <b>{user.email}</b>
+                  {user.admin && (
+                    <button onClick={() => openPanel(true)}>
+                      Kullanıcı yönetimi
+                    </button>
+                  )}
                   {logout}
                 </div>
                 <label>

@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from "react";
 import { GraduationCap } from "lucide-react";
 import { fromDevice, type Workspace } from "./workspace";
 export type Profile = {
+  admin: boolean;
   id: string;
   email: string;
   revision: number;
@@ -13,6 +14,7 @@ export function Gate({
 }: {
   children: (user: Profile) => React.ReactNode;
 }) {
+  const [locked, block] = useState<{ reason: string; ip: string }>(null);
   const [user, set] = useState<Profile>(null);
   const [status, show] = useState("Yükleniyor…");
   const [signup, mode] = useState(false);
@@ -24,6 +26,10 @@ export function Gate({
         if (!active) return;
         if (response.status === 401) {
           show("");
+          return;
+        }
+        if (response.status === 403) {
+          block(await response.json());
           return;
         }
         if (!response.ok) throw Error();
@@ -45,6 +51,49 @@ export function Gate({
       window.removeEventListener("pageshow", restore);
     };
   }, []);
+  if (locked)
+    return (
+      <div className="shell entrance">
+        <section>
+          <strong>
+            <GraduationCap />
+            finals<span>dev</span>
+          </strong>
+          <h1>
+            {locked.reason === "ip"
+              ? "IP adresi değişti"
+              : "Yönetici onayı bekleniyor"}
+          </h1>
+          <p>
+            {locked.reason === "ip"
+              ? "İzin verilen ağa bağlan veya yöneticiden adresini güncellemesini iste."
+              : "Yönetici hesabını ve IP adresini onayladığında derslerine erişebilirsin."}
+          </p>
+          <b>Bağlantı adresin · {locked.ip || "Alınamadı"}</b>
+          <div className="line">
+            <button className="primary" onClick={() => location.reload()}>
+              Tekrar kontrol et
+            </button>
+            <button
+              onClick={async () => {
+                if (
+                  (
+                    await fetch("/api/auth/sign-out", {
+                      method: "POST",
+                      headers: { "content-type": "application/json" },
+                      body: "{}",
+                    })
+                  ).ok
+                )
+                  refresh();
+              }}
+            >
+              Çıkış yap
+            </button>
+          </div>
+        </section>
+      </div>
+    );
   if (user) return children(user);
   if (loading && status === "Yükleniyor…")
     return (
@@ -65,7 +114,7 @@ export function Gate({
         <h1>{signup ? "Hesap oluştur" : "Giriş yap"}</h1>
         <p>
           {signup
-            ? "Kendi derslerini ekle, sınavlarını ve notlarını tek yerde tut."
+            ? "Hesabın yönetici onayıyla açılır. Erişim için IP adresin kaydedilir."
             : "Derslerine ve çalışma planına kaldığın yerden devam et."}
         </p>
         <form

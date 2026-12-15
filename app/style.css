@@ -444,3 +444,207 @@ main > [role="status"] {
   text-align: right;
   margin: -12px 0 10px;
 }
+
+.shell:not(.entrance) {
+  grid-template-columns: 240px minmax(0, 1fr);
+}
+section,
+form,
+.grid > *,
+.line > *,
+label,
+.admin b,
+.thread,
+nav,
+aside {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.grid {
+  grid-template-columns: minmax(0, 1.72fr) minmax(0, 1fr);
+}
+.stack {
+  grid-template-columns: minmax(0, 1fr);
+}
+.admin form {
+  border-top: 1px solid var(--line);
+  padding-block: 10px;
+}
+.admin label {
+  border: none;
+  padding: 4px 0;
+}
+.admin label input {
+  max-width: 100%;
+  flex-basis: 190px;
+}
+.attach {
+  border: none;
+  cursor: pointer;
+  background: var(--soft);
+  color: var(--accent);
+  position: relative;
+  padding: 12px 16px;
+  border-radius: 12px;
+  font-weight: 600;
+  justify-content: center;
+}
+.attach input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  max-width: 100%;
+  cursor: pointer;
+}
+.attach:focus-within {
+  outline: 2px solid var(--accent);
+}
+.chatTools {
+  justify-content: start;
+}
+.chatTools select {
+  max-width: min(100%, 270px);
+  margin-left: auto;
+}
+.assistant {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.assistant h2,
+.assistant .line,
+.assistant .thread,
+.assistant form {
+  margin: 0;
+}
+.assistant .thread {
+  min-height: 160px;
+  max-height: 48dvh;
+  padding-top: 6px;
+}
+.composer {
+  align-items: end;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  position: sticky;
+  bottom: 0;
+  background: var(--paper);
+  padding-block: 8px;
+}
+.composer textarea {
+  min-height: 48px;
+  max-height: 150px;
+  resize: vertical;
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.shortcuts {
+  justify-content: start;
+  gap: 4px;
+}
+.shortcuts button {
+  background: var(--soft);
+  color: var(--accent);
+  padding: 9px 12px;
+}
+@media (max-width: 1080px) {
+  .shell:not(.entrance) {
+    grid-template-columns: 190px minmax(0, 1fr);
+  }
+}
+@media (max-width: 850px) {
+  nav {
+    scrollbar-width: thin;
+    overscroll-behavior-x: contain;
+  }
+  nav button {
+    white-space: nowrap;
+  }
+  main {
+    padding-bottom: max(22px, env(safe-area-inset-bottom));
+  }
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+  .chatTools select {
+    flex: 1 1 170px;
+  }
+  .composer {
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  .assistant .thread {
+    overscroll-behavior: auto;
+  }
+  .thread p {
+    max-width: 95%;
+    font-size: 15px;
+    padding: 12px 14px;
+  }
+  .admin .line button {
+    flex: 1 1 auto;
+  }
+  .line input[type="date"],
+  .line input[type="time"] {
+    flex-basis: 130px;
+  }
+}
+@media (max-width: 540px) {
+  .chatTools select {
+    max-width: 100%;
+    flex-basis: 100%;
+    width: 100%;
+  }
+  .chatTools button,
+  .attach {
+    flex: auto;
+    padding: 10px;
+    gap: 5px;
+    font-size: 14px;
+  }
+  .assistant {
+    padding: 14px;
+  }
+  .assistant h2 {
+    font-size: 18px;
+  }
+  .composer {
+    gap: 6px;
+  }
+  .composer button {
+    padding-inline: 12px;
+  }
+  .composer textarea {
+    padding: 10px;
+  }
+  .shortcuts button {
+    padding: 9px;
+  }
+  .dial,
+  .dial b {
+    max-width: 100%;
+    aspect-ratio: 1;
+    height: auto;
+  }
+  .dial b {
+    width: 90%;
+  }
+  .entrance section {
+    padding: 20px;
+  }
+  .line > select {
+    width: 100%;
+  }
+  .admin {
+    padding: 12px;
+  }
+  .admin .line {
+    margin: 4px 0;
+  }
+  .row span {
+    min-width: 0;
+  }
+}
