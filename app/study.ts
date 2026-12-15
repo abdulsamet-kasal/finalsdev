@@ -60,6 +60,7 @@ export async function extract(
   file: File,
   exam: boolean,
   progress: (label: string) => void,
+  accountId: string,
 ) {
   if (file.size > 12000000) throw Error("En fazla 12 MB dosya seç.");
   async function scan(canvas: HTMLCanvasElement) {
@@ -73,7 +74,11 @@ export async function extract(
     const request = () =>
       fetch("/api/ai", {
         method: "POST",
-        headers: { "x-finals": "study", "x-document": exam ? "exam" : "notes" },
+        headers: {
+          "x-finals": "study",
+          "x-account": accountId,
+          "x-document": exam ? "exam" : "notes",
+        },
         body: JSON.stringify({ image }),
       });
     let response = await request();

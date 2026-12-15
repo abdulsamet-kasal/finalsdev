@@ -9,7 +9,7 @@ for (const [input, result] of [
 ])
   test(input.join(), () => assert.equal(required(input), result));
 
-import { POST } from "./app/api/ai/route.ts";
+import { generate as POST } from "./app/gemini.ts";
 import { schedule } from "./app/study.ts";
 test("Plan süreyi, düzeyi ve yanlışları kullanır", () => {
   const notes = "Konu başlığı ".repeat(500);
@@ -192,4 +192,39 @@ test("OCR sadece JPEG alır ve program için JSON ister", async (t) => {
   assert.equal((await call("xx")).status, 400);
   assert.equal(await (await call("/9j/")).text(), "[]");
   assert.equal(mock.mock.callCount(), 1);
+});
+
+import { blank, fromDevice, workspace } from "./app/workspace.ts";
+test("Yeni hesapların dersleri ve mesajları birbirinden ayrıdır", () => {
+  const a = blank("Ada"),
+    b = blank("Ece");
+  a.conversation.push("Merhaba");
+  assert.deepEqual(b.conversation, []);
+  assert.deepEqual(b.courses, []);
+  assert.equal(workspace.safeParse({ ...b, selected: 1 }).success, false);
+  assert.equal(
+    workspace.safeParse({ ...b, courses: [{ name: "Eksik" }] }).success,
+    false,
+  );
+  assert.equal("user_id" in workspace.parse({ ...b, user_id: "other" }), false);
+});
+test("Eski tarayıcı verisinden notlar ve sohbet aktarılır", () => {
+  const old = {
+    ...blank("Ada"),
+    conversation: undefined,
+    courses: [
+      {
+        name: "Fizik",
+        notes: "Kuvvet",
+        exam: "",
+        topics: [],
+        cards: [],
+        chat: ["Soru", "Cevap"],
+      },
+    ],
+  };
+  const value = fromDevice(JSON.stringify(old));
+  assert.deepEqual(value.conversation, ["Soru", "Cevap"]);
+  assert.equal(value.courses[0].notes, "Kuvvet");
+  assert.equal(value.courses[0].daily, 30);
 });

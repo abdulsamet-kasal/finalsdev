@@ -24,6 +24,8 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { required, extract, schedule, courseKey, readExams } from "./study";
+import { Gate, useCloud, ImportLocal, type Profile } from "./account";
+import type { Workspace } from "./workspace";
 const labels = [
   "Genel bakış",
   "Derslerim",
@@ -54,70 +56,20 @@ function date(offset = 0) {
     .toISOString()
     .slice(0, 10);
 }
-function course(
-  name: string,
-  exam = "",
-  topics: string[] = [],
-  pairs: string[][] = [],
-) {
+type Card = Workspace["courses"][number]["cards"][number];
+function course(name: string): Workspace["courses"][number] {
   return {
     name,
-    exam,
+    exam: "",
     time: "",
     room: "",
     notes: "",
     level: "Orta",
     daily: 30,
-    topics: topics.map((title) => ({ title, done: false })),
-    cards: pairs.map(([q, a]) => ({
-      q,
-      a,
-      due: 0,
-      gap: 0,
-      wrong: false,
-      star: false,
-    })),
-    chat: [] as string[], // Legacy course conversations are migrated on load.
+    topics: [],
+    cards: [],
   };
 }
-const initial = {
-  name: "Öğrenci",
-  dark: false,
-  minutes: 25,
-  selected: 0,
-  conversation: [] as string[],
-  history: [] as { date: string; name: string; right: number; total: number }[],
-  focus: [] as string[],
-  courses: [
-    course(
-      "Veri Yapıları",
-      "",
-      [
-        "Bağlı listeleri tekrar et",
-        "Ağaçlarda gezinme soruları çöz",
-        "Sıralama algoritmalarını karşılaştır",
-      ],
-      [
-        ["Son giren ilk çıkar ilkesini kullanan yapı", "Yığın"],
-        ["İlk giren ilk çıkar ilkesini kullanan yapı", "Kuyruk"],
-        ["İkili aramada zaman karmaşıklığı (en kötü durum)", "O(log n)"],
-        ["Genişlik öncelikli aramanın kısaltması", "BFS"],
-        ["Derinlik öncelikli aramanın kısaltması", "DFS"],
-      ],
-    ),
-    course(
-      "Olasılık",
-      "",
-      ["Koşullu olasılık notlarını oku"],
-      [
-        ["Adil zarla çift sayı gelme olasılığı", "1/2"],
-        ["İmkânsız olayın olasılığı", "0"],
-        ["Kesin olayın olasılığı", "1"],
-      ],
-    ),
-  ],
-};
-type Card = (typeof initial.courses)[number]["cards"][number];
 function shuffle<T>(a: T[]) {
   const b = [...a];
   for (let i = b.length - 1; i > 0; i--) {
@@ -132,10 +84,13 @@ function clock(t: number) {
     .join(":");
 }
 export default function Home() {
-  const [s, set] = useState(initial),
-    [ready, load] = useState(false),
-    [page, go] = useState(0),
-    [seconds, tick] = useState(1500),
+  return <Gate>{(user) => <Study key={user.id} user={user} />}</Gate>;
+}
+function Study({ user }: { user: Profile }) {
+  const [s, set] = useState(user.data);
+  const { logout, feedback } = useCloud(user, s);
+  const [page, go] = useState(0),
+    [seconds, tick] = useState(s.minutes * 60),
     [end, run] = useState(0),
     [now, time] = useState(0),
     [grades, grade] = useState([60, 40, 0, 0, 50, 0]),
@@ -156,37 +111,13 @@ export default function Home() {
   useEffect(() => {
     if (thread.current) thread.current.scrollTop = thread.current.scrollHeight;
   }, [page, pending, s.conversation?.length]);
-  const [profile, choose] = useState("finals");
-  const [profiles, profilesSet] = useState<string[]>([]);
   const [report, result] = useState<string[]>([]);
   useEffect(() => {
-    const key = localStorage.getItem("activeStudent") || "finals";
-    choose(key);
-    profilesSet(
-      JSON.parse(localStorage.getItem("studentList") || '["finals"]'),
-    );
-    const d =
-      JSON.parse(localStorage.getItem(key) || "null") ||
-      structuredClone(initial);
-    d.conversation ??= d.courses.flatMap(
-      (x: ReturnType<typeof course>) => x.chat || [],
-    );
-    set(d);
-    tick(d.minutes * 60);
-    load(true);
     time(Date.now());
     const id = setInterval(() => time(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
-  useEffect(() => {
-    if (ready)
-      try {
-        localStorage.setItem(profile, JSON.stringify(s));
-      } catch {
-        warn("Depolama dolu. Son değişiklikler kaydedilemedi.");
-      }
-  }, [s, ready]);
-  const c = s.courses[s.selected];
+  const c = s.courses[s.selected] ?? course("");
   const daily = c.daily || 30,
     level = c.level || "Orta";
   const weak = c.cards.filter((x) => x.wrong).map((x) => x.q);
@@ -194,10 +125,6 @@ export default function Home() {
     ? Math.max(1, Math.round((Date.parse(c.exam) - Date.parse(date())) / day))
     : 7;
   const blocks = schedule(c.notes, daily, level, days, weak);
-  function switchTo(key: string) {
-    localStorage.setItem("activeStudent", key);
-    location.reload();
-  }
   async function ask(text: string, source = c.notes, history = true) {
     wait(true);
     warn("");
@@ -251,7 +178,7 @@ export default function Home() {
       }
       const res = await fetch("/api/ai", {
         method: "POST",
-        headers: { "x-finals": "study" },
+        headers: { "x-finals": "study", "x-account": user.id },
         body: prompt,
       });
       const answer = await res.text();
@@ -308,7 +235,7 @@ export default function Home() {
     wait(true);
     warn("Belge okunuyor…");
     try {
-      const pages = await extract(file, exam, warn);
+      const pages = await extract(file, exam, warn, user.id);
       if (exam) {
         const rows = pages.flatMap(readExams);
         if (!rows.length)
@@ -433,7 +360,7 @@ export default function Home() {
     }
     if (quiz && now >= quiz.until) finish();
   }, [now]);
-  if (!ready) return null;
+
   const exams = s.courses
     .filter((x) => x.exam >= date())
     .sort((a, b) => a.exam.localeCompare(b.exam));
@@ -493,6 +420,47 @@ export default function Home() {
         <small>{x.name}</small>
       </button>
     ));
+  function addCourse(name: string) {
+    const key = courseKey(name);
+    if (!key || s.courses.some((x) => courseKey(x.name) === key)) {
+      warn("Farklı bir ders adı gir.");
+      return;
+    }
+    warn("");
+    s.selected = s.courses.push(course(name)) - 1;
+  }
+  if (!s.courses.length)
+    return (
+      <div className="shell entrance">
+        <section>
+          <div className="line">
+            <strong>
+              <GraduationCap />
+              finals<span>dev</span>
+            </strong>
+            {logout}
+          </div>
+          <small>{user.email}</small>
+          <h1>İlk dersini ekle</h1>
+          <p>
+            Ders adını yaz veya final programını yükleyerek derslerini otomatik
+            oluştur.
+          </p>
+          {feedback}
+          {error && <p role="alert">{error}</p>}
+          {!busy && add("Ders ekle", addCourse)}
+          {uploader(true)}
+          {!busy && user.revision === 0 && (
+            <ImportLocal
+              onLoad={(data) => {
+                set(data);
+                tick(data.minutes * 60);
+              }}
+            />
+          )}
+        </section>
+      </div>
+    );
   const stats = [
     ["Çözülen soru", s.history.reduce((a, b) => a + b.total, 0)],
     ["Doğru cevap", s.history.reduce((a, b) => a + b.right, 0)],
@@ -518,7 +486,6 @@ export default function Home() {
             </button>
           ))}
         </nav>
-        <small>Bu cihazda saklanıyor</small>
       </aside>
       <main>
         <header>
@@ -539,8 +506,16 @@ export default function Home() {
           >
             {s.dark ? <Sun /> : <Moon />}
           </button>
-          <b className="avatar">{s.name[0]}</b>
+          <button
+            className="avatar"
+            aria-label="Hesap ayarları"
+            disabled={busy || !!quiz}
+            onClick={() => navigate(8)}
+          >
+            {s.name[0] || user.email[0]}
+          </button>
         </header>
+        {feedback}
         {error && <p role="alert">{error}</p>}
         {page === 0 ? (
           <>
@@ -663,11 +638,7 @@ export default function Home() {
             </div>
             {page === 1 && (
               <>
-                <section>
-                  {add("Ders ekle", (v) => {
-                    s.selected = s.courses.push(course(v)) - 1;
-                  })}
-                </section>
+                <section>{add("Ders ekle", addCourse)}</section>
                 <section>
                   <h2>{c.name}</h2>
                   {list(false)}
@@ -1191,44 +1162,10 @@ export default function Home() {
             )}
             {page === 8 && (
               <section>
-                <label>
-                  Bu cihazdaki profil
-                  <select
-                    disabled={busy}
-                    value={profile}
-                    onChange={(e) => switchTo(e.target.value)}
-                  >
-                    {profiles.map((k) => (
-                      <option key={k} value={k}>
-                        {k === profile
-                          ? s.name
-                          : JSON.parse(localStorage.getItem(k) || "{}").name ||
-                            "Öğrenci"}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <p>
-                  Profiller bu tarayıcıya özeldir. Aynı cihazdaki herkes
-                  profiller arasında geçiş yapabilir.
-                </p>
-                {!busy &&
-                  add("Profil oluştur", (name) => {
-                    const key = "student-" + crypto.randomUUID();
-                    localStorage.setItem(
-                      key,
-                      JSON.stringify({
-                        ...initial,
-                        name,
-                        courses: [course("İlk dersim")],
-                      }),
-                    );
-                    localStorage.setItem(
-                      "studentList",
-                      JSON.stringify([...profiles, key]),
-                    );
-                    switchTo(key);
-                  })}
+                <div className="line">
+                  <b>{user.email}</b>
+                  {logout}
+                </div>
                 <label>
                   Adın
                   <input
@@ -1258,18 +1195,16 @@ export default function Home() {
                     ))}
                   </select>
                 </label>
-                <p>
-                  Verilerin yalnızca bu tarayıcıda saklanır. Örnek dersleri ve
-                  görevleri silebilirsin.
-                </p>
+                <h2>Derslerim</h2>
                 {s.courses.map((x, i) => (
                   <label key={i}>
                     {x.name}
                     <button
-                      disabled={busy || s.courses.length === 1}
+                      disabled={busy}
                       onClick={() => {
                         if (confirm("Ders, notlar ve kartlar silinsin mi?")) {
                           s.courses.splice(i, 1);
+                          if (!s.courses.length) go(0);
                           s.selected = 0;
                           save();
                         }
